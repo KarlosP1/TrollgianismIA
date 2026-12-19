@@ -1,19 +1,28 @@
 import sqlite3
 from pathlib import Path
-from typing import Iterable
 
 
 class MemoryStore:
     """Histórico simples e persistente por conversa."""
 
     def __init__(self, db_path: str | Path):
-        self.db_path = Path(db_path)
-        if str(self.db_path) != ":memory:":
-            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.db_path = str(db_path)
+        self._memory_connection = None
+
+        if self.db_path == ":memory:":
+            # Uma conexão permanente é necessária: cada conexão SQLite :memory:
+            # cria um banco diferente.
+            self._memory_connection = sqlite3.connect(":memory:")
+        else:
+            path = Path(self.db_path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
-        return sqlite3.connect(str(self.db_path))
+        if self._memory_connection is not None:
+            return self._memory_connection
+        return sqlite3.connect(self.db_path)
 
     def _initialize(self) -> None:
         with self._connect() as conn:
@@ -36,10 +45,11 @@ class MemoryStore:
     def add(self, conversation_id: str, role: str, content: str) -> None:
         if role not in {"user", "assistant", "system"}:
             raise ValueError(f"Role inválida: {role}")
-        if not conversation_id.strip():
+        if not isinstance(conversation_id, str) or not conversation_id.strip():
             raise ValueError("conversation_id não pode ficar vazio.")
-        if not content.strip():
+        if not isinstance(content, str) or not content.strip():
             raise ValueError("A mensagem não pode ficar vazia.")
+
         with self._connect() as conn:
             conn.execute(
                 "INSERT INTO messages(conversation_id, role, content) VALUES (?, ?, ?)",
@@ -64,4 +74,13 @@ class MemoryStore:
 
     def clear(self, conversation_id: str) -> None:
         with self._connect() as conn:
-            conn.execute("DELETE FROM messages WHERE conversation_id = ?", (conversation_id,))
+            conn.execute(
+                "DELETE FROM messages WHERE conversation_id = ?",
+                (conversation_id,),
+            )
+
+    def close(self) -> None:
+        """Fecha a conexão permanente quando o banco é em memória."""
+        if self._memory_connection is not None:
+            self._memory_connection.close()
+            self._memory_connection = None

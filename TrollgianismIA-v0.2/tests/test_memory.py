@@ -31,3 +31,17 @@ def test_rejects_invalid_role(tmp_path):
     memory = MemoryStore(tmp_path / "memory.db")
     with pytest.raises(ValueError):
         memory.add("x", "tool", "no")
+
+
+def test_memory_database_keeps_data_between_operations():
+    memory = MemoryStore(":memory:")
+    memory.add("chat", "user", "Oi")
+    assert memory.history("chat") == [{"role": "user", "content": "Oi"}]
+    memory.add("chat", "assistant", "Olá")
+    assert memory.history("chat") == [
+        {"role": "user", "content": "Oi"},
+        {"role": "assistant", "content": "Olá"},
+    ]
+    memory.clear("chat")
+    assert memory.history("chat") == []
+    memory.close()
